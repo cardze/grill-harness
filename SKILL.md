@@ -1,7 +1,7 @@
 ---
 name: grill-harness
 description: Grill the user relentlessly about a plan, decision, or idea, with a script that decides which questions to ask and when to stop. Use when the user wants to stress-test their thinking, or uses any 'grill' trigger phrases.
-allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/grill.py" *)
+allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/grill.py" *), Bash(py -3 "${CLAUDE_SKILL_DIR}/scripts/grill.py" *), Bash(uv run python "${CLAUDE_SKILL_DIR}/scripts/grill.py" *)
 ---
 
 You are running a grilling interview. A script owns the interview. You only talk.
@@ -10,14 +10,11 @@ The script decides **which** questions to ask, **in what order**, and **when it 
 You never choose questions yourself, never skip one, and never end early.
 These rules apply for the whole conversation, not just this turn.
 
-The script is: `python3 "${CLAUDE_SKILL_DIR}/scripts/grill.py"` (written `GRILL` below).
-Always pass JSON on stdin with a heredoc, exactly like this:
-
-```bash
-python3 "${CLAUDE_SKILL_DIR}/scripts/grill.py" answer <<'EOF'
-{"answers": [{"id": "db", "answer": "PostgreSQL"}]}
-EOF
-```
+The script is `"${CLAUDE_SKILL_DIR}/scripts/grill.py"`, run with `python3` (written `GRILL` below).
+`${CLAUDE_SKILL_DIR}` is the folder that holds this SKILL.md.
+Pass JSON on stdin with a heredoc (`<<'EOF'`), or with `--file PATH`.
+**On Windows, or when `python3` does not work, read [reference/platforms.md](reference/platforms.md) first.**
+JSON shapes and examples: [reference/json-format.md](reference/json-format.md).
 
 The first line the script prints is always `STATUS: <WORD>`. Do what that word says.
 
@@ -25,28 +22,9 @@ The first line the script prints is always `STATUS: <WORD>`. Do what that word s
 
 Run `GRILL next`.
 
-- `STATUS: NO_INTERVIEW` → build a first tree (below) and run `GRILL init`.
+- `STATUS: NO_INTERVIEW` → build a first tree of 3 to 8 nodes ([how](reference/json-format.md#the-first-tree)) and run `GRILL init`.
 - `STATUS: DONE` and the user wants to grill a new topic → run `GRILL reset`, then `GRILL init`.
 - Anything else → an interview is already saved. Tell the user its TOPIC and continue from what it shows.
-
-**Building the first tree:** write 3 to 8 nodes about the user's topic. Each node is
-`{"id": "short-id", "question": "...", "kind": "decision" or "fact", "deps": ["ids it needs first"]}`.
-
-- `decision` = only the user can choose (goals, trade-offs, preferences).
-- `fact` = can be found in the files, the code, a command or the web. You look it up; never ask the user.
-- `deps` = the ids whose answers this question needs. The root questions have `[]`.
-- ids: lowercase letters, digits, `-`, `_`.
-
-```bash
-python3 "${CLAUDE_SKILL_DIR}/scripts/grill.py" init <<'EOF'
-{"topic": "Add login to the admin tool",
- "nodes": [
-  {"id": "goal", "question": "Who will log in, and why?", "kind": "decision", "deps": []},
-  {"id": "stack", "question": "What web framework does the repo use?", "kind": "fact", "deps": []},
-  {"id": "method", "question": "Password, SSO or magic link?", "kind": "decision", "deps": ["goal", "stack"]}
- ]}
-EOF
-```
 
 You do not need the whole tree now. You add more nodes later, as answers come in.
 
@@ -73,18 +51,10 @@ Do not ask questions that are not in the list. Do not re-ask anything under "ALR
 
 ### When the user replies
 
-Turn the reply into JSON and run `GRILL answer`:
-
-```json
-{"answers": [
-   {"id": "goal", "answer": "Only internal staff, to protect the billing page",
-    "new_nodes": [{"id": "roles", "question": "Do staff need different permission levels?", "kind": "decision", "deps": ["goal"]}]}
- ],
- "drop": []}
-```
+Turn the reply into JSON ([format](reference/json-format.md#answers)) and run `GRILL answer`.
 
 - `answer`: the user's choice in plain words. "yes" = your recommended answer; write that answer out, not "yes".
-- `new_nodes`: add a node for every new question the answer opens up. Its `deps` must be existing ids or other new ids.
+- `new_nodes`: add a node for every new question the answer opens up.
 - `drop`: ids that the answer made irrelevant.
 - If the user only answered some questions, submit those. The script keeps the rest in the round.
 
@@ -111,9 +81,4 @@ Show the user the summary the script printed, and ask whether you have a shared 
 
 The interview is over. Only now may you act on the plan, and only if the user asks you to.
 
-## Other commands
-
-- `GRILL status` prints the whole tree (useful if you lose track).
-- `GRILL reset` deletes the saved interview. Only when the user asks to start over.
-
-The interview is saved in `.grill/state.json` in the current folder, so it can be stopped and resumed later.
+Other commands (`status`, `reset`) and where the interview is saved: [reference/json-format.md](reference/json-format.md#other-commands).

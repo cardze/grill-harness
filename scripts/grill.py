@@ -20,7 +20,10 @@ Commands (all print plain text; the first line is always `STATUS: <word>`):
 
 node = {"id": str, "question": str, "kind": "decision"|"fact", "deps": [id, ...]}
 
-Exit codes: 0 ok, 1 usage problem, 2 rejected input (state NOT changed).
+JSON comes on stdin, or with `--file PATH` (UTF-8, BOM allowed) for
+init / answer / confirm. Use --file on Windows PowerShell (no heredoc).
+
+Exit codes: 0 ok (NO_INTERVIEW included), 1 wrong step, 2 rejected input (state NOT changed).
 Only standard library. Python 3.8+.
 """
 
@@ -294,14 +297,24 @@ def render_confirm(s):
 
 # ---------------------------------------------------------------- commands
 
-def read_stdin_json():
-    raw = sys.stdin.read()
+def read_stdin_json(args):
+    """JSON from --file (UTF-8, BOM allowed: PowerShell 5.1 writes one) or else stdin."""
+    src = "stdin"
+    if getattr(args, "file", None):
+        src = args.file
+        try:
+            with open(args.file, encoding="utf-8-sig") as f:
+                raw = f.read()
+        except (OSError, UnicodeDecodeError) as e:
+            return None, "cannot read --file %s: %s" % (args.file, e)
+    else:
+        raw = sys.stdin.read()
     if not raw.strip():
-        return None, "no JSON on stdin"
+        return None, "no JSON in %s" % src
     try:
         return json.loads(raw), None
     except json.JSONDecodeError as e:
-        return None, "stdin is not valid JSON: %s (line %d col %d)" % (e.msg, e.lineno, e.colno)
+        return None, "%s is not valid JSON: %s (line %d col %d)" % (src, e.msg, e.lineno, e.colno)
 
 
 def cmd_init(path, args):
@@ -309,7 +322,7 @@ def cmd_init(path, args):
         out(["STATUS: EXISTS", "An interview is already saved at %s. Run `next` to continue it, "
              "or `reset` first if the user wants to start over." % path])
         return 1
-    r, err = read_stdin_json()
+    r, err = read_stdin_json(args)
     if err:
         out(["STATUS: REJECTED", "  - " + err])
         return 2
@@ -339,7 +352,7 @@ def cmd_next(path, args):
     s = load(path)
     if s is None:
         out(["STATUS: NO_INTERVIEW", "No interview yet. Build the first questions and run `init`."])
-        return 1
+        return 0
     if s["phase"] == "done":
         out(["STATUS: DONE", "The interview is finished and confirmed. You may now act on it."])
         return 0
@@ -368,7 +381,7 @@ def cmd_answer(path, args):
     if not s.get("round"):
         out(["STATUS: WRONG_STEP", "No round has been asked yet. Run `next` first."])
         return 1
-    r, err = read_stdin_json()
+    r, err = read_stdin_json(args)
     if err:
         return reject(s, path, [err])
     errs, plan = validate_answer(s, r)
@@ -409,7 +422,7 @@ def cmd_confirm(path, args):
         save(path, s)
         out(["STATUS: DONE", "Confirmed. The interview is over; you may now act on the plan."])
         return 0
-    r, err = read_stdin_json()
+    r, err = read_stdin_json(args)
     if err:
         return reject(s, path, [err + ". `confirm no` needs {\"new_nodes\": [...]} with what is missing"])
     e, clean = check_new_nodes(set(by_id(s)), (r or {}).get("new_nodes", []) if isinstance(r, dict) else [], "confirm")
@@ -432,7 +445,7 @@ def cmd_status(path, args):
     s = load(path)
     if s is None:
         out(["STATUS: NO_INTERVIEW"])
-        return 1
+        return 0
     f = {n["id"] for n in frontier(s)}
     lines = ["STATUS: %s" % s["phase"].upper(), "TOPIC: %s" % s["topic"]]
     for n in s["nodes"]:
@@ -457,12 +470,14 @@ def main(argv=None):
     p.add_argument("--state", default=os.environ.get("GRILL_STATE", DEFAULT_STATE),
                    help="state file (default .grill/state.json in the current directory)")
     sub = p.add_subparsers(dest="cmd")
-    pi = sub.add_parser("init")
+    fp = argparse.ArgumentParser(add_help=False)
+    fp.add_argument("--file", help="read the JSON from this UTF-8 file instead of stdin")
+    pi = sub.add_parser("init", parents=[fp])
     pi.add_argument("--max-per-round", type=int, default=DEFAULT_MAX_PER_ROUND)
     pi.add_argument("--force", action="store_true")
     sub.add_parser("next")
-    sub.add_parser("answer")
-    pc = sub.add_parser("confirm")
+    sub.add_parser("answer", parents=[fp])
+    pc = sub.add_parser("confirm", parents=[fp])
     pc.add_argument("verdict", choices=["yes", "no"])
     sub.add_parser("status")
     sub.add_parser("reset")
