@@ -159,3 +159,28 @@ def test_init_refuses_overwrite(tmp_path, monkeypatch):
     run(tmp_path, monkeypatch, "init", stdin=TREE)
     code, o = run(tmp_path, monkeypatch, "init", stdin=TREE)
     assert code == 1 and "EXISTS" in o
+
+
+def test_no_interview_exits_0(tmp_path, monkeypatch):
+    code, o = run(tmp_path, monkeypatch, "next")
+    assert code == 0 and o.startswith("STATUS: NO_INTERVIEW")
+
+
+def test_file_with_bom_and_chinese(tmp_path, monkeypatch):
+    f = tmp_path / "input.json"
+    tree = {"topic": "繁中主題", "nodes": [{"id": "a", "question": "要用哪個資料庫？", "deps": []}]}
+    f.write_bytes(b"\xef\xbb\xbf" + json.dumps(tree, ensure_ascii=False).encode("utf-8"))
+    code, o = run(tmp_path, monkeypatch, "init", "--file", str(f))
+    assert code == 0, o
+    run(tmp_path, monkeypatch, "next")
+    f.write_text(json.dumps({"answers": [{"id": "a", "answer": "PostgreSQL，因為團隊熟"}]}, ensure_ascii=False),
+                 encoding="utf-8")
+    code, o = run(tmp_path, monkeypatch, "answer", "--file", str(f))
+    assert code == 0, o
+    assert state(tmp_path)["topic"] == "繁中主題"
+    assert state(tmp_path)["nodes"][0]["answer"] == "PostgreSQL，因為團隊熟"
+
+
+def test_missing_file_is_rejected(tmp_path, monkeypatch):
+    code, o = run(tmp_path, monkeypatch, "init", "--file", str(tmp_path / "nope.json"))
+    assert code == 2 and "cannot read --file" in o
