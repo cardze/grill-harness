@@ -32,7 +32,8 @@ jobs:
           $answer = -join [char[]](0x7528, 0x8CC7, 0x6599, 0x5EAB)
           Set-Content -Path in.json -Encoding UTF8 -Value ('{"topic": "' + $topic + '", "nodes": [{"id": "a", "question": "q?", "deps": []}]}')
           python $grill init --file in.json; if ($LASTEXITCODE -ne 0) { throw "init failed" }
-          python $grill next; if ($LASTEXITCODE -ne 0) { throw "next failed" }
+          # piped stdout = ANSI code page on Windows: before the UTF-8 fix this crashed on the Chinese topic
+          $out = python $grill next | Out-String; if ($LASTEXITCODE -ne 0) { throw "next crashed on piped Chinese output" }
           Set-Content -Path in.json -Encoding UTF8 -Value ('{"answers": [{"id": "a", "answer": "' + $answer + '"}]}')
           python $grill answer --file in.json; if ($LASTEXITCODE -ne 0) { throw "answer failed" }
           $s = Get-Content .grill\state.json -Raw -Encoding UTF8 | ConvertFrom-Json
