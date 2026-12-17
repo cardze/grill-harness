@@ -10,12 +10,17 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        python: ["3.x"]
+        include:
+          # 3.15+ defaults to UTF-8 mode (PEP 686); 3.14 still uses the ANSI code page, like the issue's machine
+          - os: windows-latest
+            python: "3.14"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.x"
+          python-version: ${{ matrix.python }}
       - run: python -m pip install pytest
       - run: python -m pytest -q tests
 
