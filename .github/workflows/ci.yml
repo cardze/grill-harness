@@ -10,12 +10,17 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        python: ["3.x"]
+        include:
+          # 3.15+ defaults to UTF-8 mode (PEP 686); 3.14 still uses the ANSI code page, like the issue's machine
+          - os: windows-latest
+            python: "3.14"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.x"
+          python-version: ${{ matrix.python }}
       - run: python -m pip install pytest
       - run: python -m pytest -q tests
 
@@ -23,9 +28,6 @@ jobs:
       - name: PowerShell 5.1 smoke test
         if: runner.os == 'Windows'
         shell: powershell
-        env:
-          # stdout is a pipe here (cp1252); grill.py leaves stdout alone, so print as UTF-8.
-          PYTHONIOENCODING: utf-8
         run: |
           $grill = Join-Path $env:GITHUB_WORKSPACE "scripts\grill.py"
           $dir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "smoke")
@@ -35,7 +37,8 @@ jobs:
           $answer = -join [char[]](0x7528, 0x8CC7, 0x6599, 0x5EAB)
           Set-Content -Path in.json -Encoding UTF8 -Value ('{"topic": "' + $topic + '", "nodes": [{"id": "a", "question": "q?", "deps": []}]}')
           python $grill init --file in.json; if ($LASTEXITCODE -ne 0) { throw "init failed" }
-          python $grill next; if ($LASTEXITCODE -ne 0) { throw "next failed" }
+          # piped stdout = ANSI code page on Windows: before the UTF-8 fix this crashed on the Chinese topic
+          $out = python $grill next | Out-String; if ($LASTEXITCODE -ne 0) { throw "next crashed on piped Chinese output" }
           Set-Content -Path in.json -Encoding UTF8 -Value ('{"answers": [{"id": "a", "answer": "' + $answer + '"}]}')
           python $grill answer --file in.json; if ($LASTEXITCODE -ne 0) { throw "answer failed" }
           $s = Get-Content .grill\state.json -Raw -Encoding UTF8 | ConvertFrom-Json
