@@ -23,9 +23,6 @@ jobs:
       - name: PowerShell 5.1 smoke test
         if: runner.os == 'Windows'
         shell: powershell
-        env:
-          # stdout is a pipe here (cp1252); grill.py leaves stdout alone, so print as UTF-8.
-          PYTHONIOENCODING: utf-8
         run: |
           $grill = Join-Path $env:GITHUB_WORKSPACE "scripts\grill.py"
           $dir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "smoke")

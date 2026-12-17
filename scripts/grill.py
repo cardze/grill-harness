@@ -491,4 +491,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # a piped stdout on Windows uses the ANSI code page (e.g. cp1252) and crashes on Chinese
+    sys.stdout.reconfigure(encoding="utf-8")
     sys.exit(main())
